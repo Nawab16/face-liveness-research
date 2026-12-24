@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Liveness Detection — Final Year Project</title>
+<style>
+:root{--ink:#14181f;--mut:#5b6472;--line:#e3e6eb;--bg:#fff;--soft:#f6f7f9;--acc:#2456c4;--live:#3f9a4a;--att:#d9534f}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.65 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.w{max-width:980px;margin:0 auto;padding:0 20px}
+header{background:#101828;color:#fff;padding:56px 0 48px}
+header h1{font-size:clamp(26px,4vw,40px);line-height:1.2;margin:0 0 12px}
+header p{color:#c9d2e3;margin:0;max-width:720px}
+h2{font-size:24px;margin:48px 0 12px}
+img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;padding:8px}
+figure{margin:16px 0}figcaption{color:var(--mut);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left}
+th{background:var(--soft)}
+.scroll{overflow-x:auto}
+.card{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--soft)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+button{font:inherit;padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+canvas{width:100%;height:240px;background:#fff;border-radius:8px}
+input[type=range]{width:100%}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center}
+.stats div{background:#fff;border-radius:8px;padding:10px}.stats b{display:block;font-size:26px}
+footer{color:var(--mut);font-size:14px;border-top:1px solid var(--line);margin-top:56px;padding:24px 0 40px}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>Anti-Spoofing Face Liveness Detection for Robust AI-Based Access Control</h1>
+<p>A CLIP ViT-B/16 encoder adapted with LoRA tells live faces from printed photos and screen replays. Its ranking transfers to new datasets; its decision threshold does not, so we re-estimate it from unlabeled scores.</p>
+<p style="margin-top:14px">Final year project · PIEAS, Department of Computer and Information Sciences · BS Data and AI</p>
+</div></header>
+<main class="w">
+
+<h2>Try it: move the decision threshold</h2>
+<p>These are the model's real scores on four test sets, stored as numbers only. A face is accepted as live when its score is at or above the threshold. This is a replay of stored results, not a camera demo.</p>
+<div class="card">
+<div class="row" id="sets"></div>
+<canvas id="c" width="920" height="240" aria-label="Score histogram of live and attack faces"></canvas>
+<input id="t" type="range" min="-12" max="12" step="any" aria-label="Decision threshold">
+<div class="row"><button id="bs">Source-data threshold</button><button id="bg">Label-free threshold (ours)</button><span id="tv"></span></div>
+<div class="stats">
+<div><b id="bp">–</b>BPCER: real users rejected</div>
+<div><b id="ap">–</b>APCER: attacks accepted</div>
+<div><b id="ac">–</b>ACER: average of both</div>
+</div>
+</div>
+<p style="font-size:14px;color:var(--mut)"><span style="color:var(--live)">■</span> live &nbsp; <span style="color:var(--att)">■</span> attack</p>
+
+<h2>Architecture</h2>
+<figure><img src="img/architecture.png" alt="Model architecture: face crop, patches, CLIP encoder with LoRA, linear head, threshold, decision"><figcaption>Only the LoRA matrices and the linear head (295,681 parameters) are trained. Example faces come from the Apache-2.0 dataset secondlife-ai/anti-spoofing.</figcaption></figure>
+
+<h2>Results</h2>
+<div class="scroll"><table>
+<tr><th>Training source (seed soup)</th><th>CASIA-FASD AUC</th><th>Replay samples AUC</th><th>NUAA AUC</th></tr>
+<tr><td>OULU-NPU + CelebA-Spoof</td><td>99.58</td><td>98.64</td><td>99.95</td></tr>
+</table></div>
+<p>Mean ACER over 56 model–target combinations: <b>26.0%</b> with the source threshold, <b>10.9%</b> with the label-free threshold, 9.7% with an oracle that uses labels. A paired bootstrap over 71 combinations gives an improvement of 12.6 points (95% CI 9.3–16.3).</p>
+<p><b>Limit:</b> on a held-out web-collected set the gain did not repeat, because the model ranks that data poorly (AUC 74.0). No threshold can repair poor ranking.</p>
+
+<h2>Planned access control system</h2>
+<p>The model is built and evaluated. Live camera input, logging, alerts and integration with face recognition are designed and not yet built.</p>
+<figure><img src="img/system.png" alt="System architecture with training and prediction flows"><figcaption>Training and prediction flows.</figcaption></figure>
+<figure><img src="img/sequence.png" alt="Sequence diagram of one access attempt"><figcaption>One access attempt.</figcaption></figure>
+</main>
+<footer><div class="w">Research project. No licensed dataset images or trained weights are published here.</div></footer>
+
+<script>
+const $=id=>document.getElementById(id);
+let D,cur;
+const below=(a,t)=>{let l=0,h=a.length;while(l<h){const m=(l+h)>>1;a[m]<t?l=m+1:h=m}return l};
+function draw(){
+  const t=+$("t").value,v=D[cur],c=$("c"),g=c.getContext("2d"),W=c.width,H=c.height-22;
+  g.clearRect(0,0,c.width,c.height);
+  const bins=96;
+  const h=k=>{const a=v[k];return Array.from({length:bins},(_,i)=>(below(a,-12+(i+1)*.25)-below(a,-12+i*.25))/a.length)};
+  const L=h("live"),A=h("attack"),m=Math.max(...L,...A);
+  for(const [arr,col] of [[A,"rgba(217,83,79,.75)"],[L,"rgba(63,154,74,.65)"]]){
+    g.fillStyle=col;arr.forEach((q,i)=>g.fillRect(i*W/bins,H-q/m*(H-10),W/bins-1,q/m*(H-10)));
+  }
+  g.fillStyle="#5b6472";g.font="12px system-ui";g.textAlign="center";
+  for(let z=-10;z<=10;z+=5)g.fillText(z,(z+12)/24*W,c.height-6);
+  const x=(t+12)/24*W;g.strokeStyle="#14181f";g.lineWidth=2;g.setLineDash([6,4]);g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();g.setLineDash([]);
+  const bp=100*below(v.live,t)/v.live.length,ap=100*(1-below(v.attack,t)/v.attack.length);
+  $("bp").textContent=bp.toFixed(1)+"%";$("ap").textContent=ap.toFixed(1)+"%";$("ac").textContent=((bp+ap)/2).toFixed(1)+"%";
+  $("tv").textContent="threshold = "+t.toFixed(2);
+}
+function set(kind){$("t").value=D[cur][kind];draw();$("bs").classList.toggle("on",kind=="source");$("bg").classList.toggle("on",kind=="gmm")}
+function pick(n){cur=n;[...$("sets").children].forEach(b=>b.classList.toggle("on",b.textContent==n));set("source")}
+fetch("scores.json").then(r=>r.json()).then(d=>{
+  D=d;Object.keys(d).forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>pick(n);$("sets").appendChild(b)});
+  $("bs").onclick=()=>set("source");$("bg").onclick=()=>set("gmm");
+  $("t").oninput=()=>{$("bs").classList.remove("on");$("bg").classList.remove("on");draw()};
+  pick("CASIA-FASD");
+}).catch(()=>{$("tv").textContent="Could not load scores."});
+</script>
+</body>
+</html>
